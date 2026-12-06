@@ -1,25 +1,289 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* ─── Système visuel : affiche typographique suisse × page de journal ────────
+   Bleu encre (champs pleins), papier (fond de lecture), vermillon (accent).
+   Pas d'arrondis, pas d'ombres : la hiérarchie passe par l'échelle et les filets. */
+
+@theme {
+  /* Couleurs */
+  --color-encre: #13284d;          /* bleu encre : grands aplats */
+  --color-encre-profond: #0c1c38;  /* filets et survols sur l'encre */
+  --color-ink: #0b1a33;            /* texte principal sur papier */
+  --color-ink-soft: #4a5468;       /* texte secondaire sur papier */
+  --color-paper: #f6f5f0;          /* fond de lecture */
+  --color-parchment: #e7e5dc;      /* fond des ouvrages */
+  --color-rule: #c3c8d3;           /* filets fins sur papier */
+  --color-vermilion: #eb452e;      /* accent, grandes tailles */
+  --color-vermilion-deep: #b51d0b; /* accent lisible en petit sur papier */
+  --color-saumon: #ffb4a7;         /* accent lisible en petit sur encre */
+  --color-on-encre: #e9ecf2;       /* texte sur encre */
+  --color-on-encre-soft: #aebbd3;  /* texte secondaire sur encre */
+
+  /* Largeurs */
+  --container-page: 72rem;
+  --container-measure: 40rem;
+
+  /* Échelle typographique (fluide) */
+  --text-poster: clamp(5rem, 24vw, 14rem);
+  --text-poster--line-height: 0.86;
+  --text-poster--letter-spacing: -0.035em;
+  --text-display: clamp(3rem, 9vw, 6rem);
+  --text-display--line-height: 0.92;
+  --text-display--letter-spacing: -0.03em;
+  --text-title-xl: clamp(2.25rem, 5vw, 3.5rem);
+  --text-title-xl--line-height: 1;
+  --text-title-xl--letter-spacing: -0.025em;
+  --text-headline: clamp(1.5rem, 2.6vw, 1.875rem);
+  --text-headline--line-height: 1.18;
+  --text-headline--letter-spacing: -0.015em;
+  --text-title: 1.1875rem;
+  --text-title--line-height: 1.4;
+  --text-lead: 1.1875rem;
+  --text-lead--line-height: 1.6;
+  --text-body: 1rem;
+  --text-body--line-height: 1.68;
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--letter-spacing: 0.08em;
+
+  /* Mouvement */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-state: cubic-bezier(0.2, 0, 0, 1);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-newsreader), "Times New Roman", serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-label: var(--font-source-code), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* ─── Base ──────────────────────────────────────────────────────────────── */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 4.5rem;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    scrollbar-color: var(--color-encre) var(--color-parchment);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    font-feature-settings: "kern", "liga";
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--color-vermilion);
+    color: var(--color-paper);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-vermilion);
+    outline-offset: 3px;
+  }
+
+  a {
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1px;
+  }
+
+  input {
+    caret-color: var(--color-vermilion);
+  }
+
+  /* Page figée derrière une fenêtre ouverte */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  dialog::backdrop {
+    background: rgb(11 26 51 / 0.78);
   }
 }
 
-body {
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+/* ─── Composants typographiques ─────────────────────────────────────────── */
+@layer components {
+  /* Texte de journal : justifié et coupé proprement */
+  .journal-text {
+    hyphens: auto;
+    hanging-punctuation: first;
+  }
+  @media (min-width: 48rem) {
+    .journal-text {
+      text-align: justify;
+    }
+  }
+
+  /* Lettrine */
+  .drop-cap::first-letter {
+    float: left;
+    font-family: var(--font-display);
+    font-size: 4.6em;
+    line-height: 0.8;
+    font-weight: 600;
+    padding: 0.06em 0.1em 0 0;
+    color: var(--color-vermilion-deep);
+  }
+}
+
+/* ─── Mouvement : un seul moment, à l'ouverture ─────────────────────────── */
+@keyframes rise-in {
+  from {
+    transform: translateY(0.35em);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes rule-draw {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.reveal-line {
+  display: block;
+  animation: rise-in 900ms var(--ease-out-expo) both;
+}
+
+.reveal-rule {
+  transform-origin: left;
+  animation: rule-draw 1100ms var(--ease-out-expo) 350ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .reveal-line,
+  .reveal-rule {
+    animation: none;
+  }
+}
+
+/* ─── Effets au défilement ──────────────────────────────────────────────────
+   Le contenu est visible par défaut. Les états cachés n'existent que lorsque
+   ScrollEffects a posé .reveal-ready sur <html>, et jamais en mouvement réduit.
+   Chaque famille d'éléments a son propre geste. */
+
+/* Filet qui se trace de gauche à droite (remplace une bordure basse) */
+.draw-rule {
+  position: relative;
+}
+.draw-rule::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--rule-color, var(--color-ink));
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .draw-rule::after {
+    transition: transform 1400ms var(--ease-out-expo) 200ms;
+  }
+  .reveal-ready [data-reveal="rule"]:not([data-revealed])::after {
+    transform: scaleX(0);
+  }
+
+  /* Grands titres : le mot monte derrière un cache */
+  [data-reveal="title"] {
+    clip-path: inset(-0.3em -0.2em -0.4em -0.2em);
+    transition:
+      clip-path 1000ms var(--ease-out-expo),
+      translate 1000ms var(--ease-out-expo);
+  }
+  .reveal-ready [data-reveal="title"]:not([data-revealed]) {
+    clip-path: inset(100% -0.2em -0.4em -0.2em);
+    translate: 0 0.3em;
+  }
+
+  /* Repères d'angle : le coin se dessine, le libellé suit */
+  [data-corner-box] {
+    transition: scale 700ms var(--ease-out-expo) 150ms;
+  }
+  [data-corner-label] {
+    transition:
+      opacity 700ms var(--ease-out-expo) 300ms,
+      translate 700ms var(--ease-out-expo) 300ms;
+  }
+  .reveal-ready [data-reveal="corner"]:not([data-revealed]) [data-corner-box] {
+    scale: 0;
+  }
+  .reveal-ready [data-reveal="corner"]:not([data-revealed]) [data-corner-label] {
+    opacity: 0;
+    translate: 0 0.4rem;
+  }
+
+  /* Blocs de texte : léger fondu montant */
+  [data-reveal="fade"] {
+    transition:
+      opacity 900ms var(--ease-out-expo) 120ms,
+      translate 900ms var(--ease-out-expo) 120ms;
+  }
+  .reveal-ready [data-reveal="fade"]:not([data-revealed]) {
+    opacity: 0;
+    translate: 0 1rem;
+  }
+}
+
+/* Glissements liés au défilement (numéros) : amélioration progressive,
+   immobiles là où le navigateur ne sait pas faire. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    [data-parallax] {
+      animation: parallax linear both;
+      animation-timeline: view();
+    }
+  }
+}
+
+/* Barre de progression de lecture : en CSS pur quand le navigateur le permet,
+   sinon (Firefox) Header.tsx calcule --progress en JavaScript. */
+.scroll-progress {
+  transform-origin: left;
+  transform: scaleX(var(--progress, 0));
+}
+
+@supports (animation-timeline: scroll()) {
+  .scroll-progress {
+    animation: grow-x linear both;
+    animation-timeline: scroll(root);
+  }
+}
+
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes parallax {
+  from {
+    translate: 0 calc(var(--parallax, 1.5rem) * -1);
+  }
+  to {
+    translate: 0 var(--parallax, 1.5rem);
+  }
+}
+
+/* Le bouton « haut de page » s'efface quand une fenêtre est ouverte */
+html:has(dialog[open]) .back-to-top {
+  opacity: 0;
+  pointer-events: none;
 }

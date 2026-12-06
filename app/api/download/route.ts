@@ -2,36 +2,42 @@ import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 import { readFile, readdir } from 'fs/promises';
 import path from 'path';
+import { getBook } from '@/lib/books';
+import { getDownloadSecret } from '@/lib/downloadSecret';
 
-const SECRET = new TextEncoder().encode(process.env.DOWNLOAD_SECRET);
+const PRIVATE_DIR = path.join(process.cwd(), 'private');
 
-async function verifyToken(token: string | null) {
-  if (!token) return false;
+/** Renvoie le slug de l'ouvrage autorisé par le token, ou null. */
+async function verifyToken(token: string | null): Promise<string | null> {
+  const secret = getDownloadSecret();
+  if (!token || !secret) return null;
   try {
-    await jwtVerify(token, SECRET);
-    return true;
+    const { payload } = await jwtVerify(token, secret);
+    const book = getBook(typeof payload.book === 'string' ? payload.book : null);
+    return book ? book.slug : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-// GET /api/download?token=xxx&list=true          → liste des fichiers disponibles
-// GET /api/download?token=xxx&file=chapitre1.mp3 → téléchargement d'un fichier
+// GET /api/download?token=xxx&list=true          → fichiers disponibles pour l'ouvrage du token
+// GET /api/download?token=xxx&file=chapitre-1.mp3 → téléchargement d'un fichier de cet ouvrage
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get('token');
   const isList = req.nextUrl.searchParams.get('list') === 'true';
   const fileName = req.nextUrl.searchParams.get('file');
 
-  const isValid = await verifyToken(token);
-  if (!isValid) {
+  const bookSlug = await verifyToken(token);
+  if (!bookSlug) {
     return NextResponse.json({ error: 'Token invalide ou expiré.' }, { status: 403 });
   }
+
+  const bookDir = path.join(PRIVATE_DIR, bookSlug);
 
   // ── Mode liste ─────────────────────────────────────────────────────────────
   if (isList) {
     try {
-      const privateDir = path.join(process.cwd(), 'private');
-      const allFiles = await readdir(privateDir);
+      const allFiles = await readdir(bookDir);
 
       const pdf = allFiles.find(f => f.toLowerCase().endsWith('.pdf')) ?? null;
       const audioFiles = allFiles
@@ -40,7 +46,8 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({ pdf, audioFiles });
     } catch {
-      return NextResponse.json({ error: 'Dossier privé introuvable.' }, { status: 500 });
+      // Dossier absent : l'ouvrage n'a simplement pas encore de fichiers.
+      return NextResponse.json({ pdf: null, audioFiles: [] });
     }
   }
 
@@ -56,8 +63,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const filePath = path.join(process.cwd(), 'private', safeName);
-    const fileBuffer = await readFile(filePath);
+    const fileBuffer = await readFile(path.join(bookDir, safeName));
 
     const ext = safeName.split('.').pop()?.toLowerCase();
     const contentType =
