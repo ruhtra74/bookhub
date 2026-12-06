@@ -4,6 +4,7 @@ import { readFile, readdir } from 'fs/promises';
 import path from 'path';
 import { getBook } from '@/lib/books';
 import { getDownloadSecret } from '@/lib/downloadSecret';
+import { DOWNLOADS_OPEN } from '@/lib/access';
 
 const PRIVATE_DIR = path.join(process.cwd(), 'private');
 
@@ -23,6 +24,10 @@ async function verifyToken(token: string | null): Promise<string | null> {
 // GET /api/download?token=xxx&list=true          → fichiers disponibles pour l'ouvrage du token
 // GET /api/download?token=xxx&file=chapitre-1.mp3 → téléchargement d'un fichier de cet ouvrage
 export async function GET(req: NextRequest) {
+  if (!DOWNLOADS_OPEN) {
+    return NextResponse.json({ error: 'Les téléchargements ne sont pas ouverts pour le moment.' }, { status: 403 });
+  }
+
   const token = req.nextUrl.searchParams.get('token');
   const isList = req.nextUrl.searchParams.get('list') === 'true';
   const fileName = req.nextUrl.searchParams.get('file');

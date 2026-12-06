@@ -3,6 +3,7 @@
 import { appendUserToSheet } from '@/lib/googleSheets';
 import { getBook } from '@/lib/books';
 import { getDownloadSecret } from '@/lib/downloadSecret';
+import { DOWNLOADS_OPEN } from '@/lib/access';
 import { SignJWT } from 'jose';
 
 export type DownloadRequestResult =
@@ -13,6 +14,10 @@ export async function handleDownloadRequest(formData: FormData): Promise<Downloa
   const pseudo = (formData.get('pseudo') as string | null)?.trim() ?? '';
   const email = (formData.get('email') as string | null)?.trim() ?? '';
   const book = getBook(formData.get('book') as string | null);
+
+  if (!DOWNLOADS_OPEN) {
+    return { success: false, error: 'Les téléchargements ne sont pas ouverts pour le moment.' };
+  }
 
   if (!book) {
     return { success: false, error: 'Ouvrage inconnu.' };
