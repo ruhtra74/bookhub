@@ -26,10 +26,13 @@ function audioLabel(filename: string): string {
 
 export function AccessDialog({
   book,
+  formats,
   open,
   onClose,
 }: {
   book: Book;
+  /** Ce qui est en ligne pour cet ouvrage, calculé côté serveur */
+  formats: string;
   open: boolean;
   onClose: () => void;
 }) {
@@ -100,7 +103,7 @@ export function AccessDialog({
         />
         <div className="flex min-w-0 flex-col gap-1">
           <span className="font-label text-label font-semibold uppercase text-vermilion-deep">
-            {book.formats}
+            {formats}
           </span>
           <span className="font-display text-title font-semibold text-ink">{book.title}</span>
         </div>
@@ -152,7 +155,7 @@ export function AccessDialog({
           <h2 id={titleId} className="font-display text-headline font-semibold text-ink">
             {files.pdf || files.audioFiles.length > 0 ? 'Choisissez votre format' : 'Bientôt en ligne'}
           </h2>
-          <FileSelector files={files} downloading={downloading} downloaded={downloaded} onDownload={download} />
+          <FileSelector files={files} inProgress={book.status === 'en-cours'} downloading={downloading} downloaded={downloaded} onDownload={download} />
         </div>
       )}
     </Dialog>
@@ -178,11 +181,13 @@ function Field({
 
 function FileSelector({
   files,
+  inProgress,
   downloading,
   downloaded,
   onDownload,
 }: {
   files: AvailableFiles;
+  inProgress: boolean;
   downloading: string | null;
   downloaded: Set<string>;
   onDownload: (file: string) => void;
@@ -271,6 +276,13 @@ function FileSelector({
           );
         })}
       </ul>
+
+      {inProgress && !hasPdf && (
+        <p className="mt-2 border-t border-rule pt-4 text-body text-pretty text-ink-soft">
+          Le livre est en cours d’écriture : les prochains chapitres paraîtront ici au fil
+          de l’écriture, et le livre complet en PDF une fois terminé.
+        </p>
+      )}
     </>
   );
 }

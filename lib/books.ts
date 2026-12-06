@@ -20,8 +20,6 @@ export interface Book {
   year: string;
   /** Ligne de métadonnées affichée sous le numéro */
   meta: string;
-  /** Ce que contient l'accès (PDF, audio…) */
-  formats: string;
   cover: StaticImageData;
   coverAlt: string;
   synopsis: string[];
@@ -41,7 +39,6 @@ export const BOOKS: Book[] = [
     genre: 'Roman',
     year: '2026',
     meta: 'Roman · Édition 2026 · Paris',
-    formats: 'Livre PDF · 6 chapitres audio',
     cover: coverDesole,
     coverAlt: 'Couverture de « Désolé… ou presque » : un jeune homme sourit, une larme sur la joue, dans une rue de Paris au crépuscule.',
     synopsis: [
@@ -65,7 +62,6 @@ export const BOOKS: Book[] = [
     genre: 'Roman · Fantastique',
     year: 'À paraître',
     meta: 'Roman fantastique · Yaoundé',
-    formats: 'Chapitre I en audio',
     cover: coverDerriere,
     coverAlt: "Couverture de « Derrière le mur » : une jeune femme, lampe torche à la main, entre avec un camarade dans une pièce abandonnée.",
     synopsis: [

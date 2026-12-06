@@ -1,4 +1,5 @@
 import { BOOKS } from '@/lib/books';
+import { accessLabel, formatsLabel, getBookFiles } from '@/lib/bookFiles';
 import { BookActions } from './BookActions';
 import { CornerMark } from './CornerMark';
 import { FadeImage } from './FadeImage';
@@ -20,6 +21,8 @@ export function Works() {
         <div className="flex flex-col divide-y divide-ink">
           {BOOKS.map((book, index) => {
             const number = String(index + 1).padStart(2, '0');
+            const files = getBookFiles(book.slug);
+            const formats = formatsLabel(book, files);
             const reversed = index % 2 === 1;
 
             return (
@@ -69,7 +72,7 @@ export function Works() {
                         {book.meta}
                       </span>
                       <span className="font-label text-label font-medium uppercase text-ink-soft">
-                        {book.formats}
+                        {formats}
                       </span>
                     </div>
                   </div>
@@ -97,7 +100,7 @@ export function Works() {
                     {book.quote}
                   </blockquote>
 
-                  <BookActions book={book} />
+                  <BookActions book={book} formats={formats} accessLabel={accessLabel(book, files)} />
                 </div>
               </article>
             );

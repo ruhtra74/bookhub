@@ -77,7 +77,8 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         'Content-Type': contentType,
-        'Content-Disposition': `attachment; filename="${safeName}"`,
+        // Préfixé par l'ouvrage : « chapitre-1.mp3 » existe pour chaque livre
+        'Content-Disposition': `attachment; filename="${bookSlug}-${safeName}"`,
         'Cache-Control': 'no-store',
       },
     });

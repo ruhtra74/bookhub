@@ -6,7 +6,15 @@ import type { Book } from '@/lib/books';
 import { AccessDialog } from './AccessDialog';
 import { Dialog } from './Dialog';
 
-export function BookActions({ book }: { book: Book }) {
+export function BookActions({
+  book,
+  formats,
+  accessLabel,
+}: {
+  book: Book;
+  formats: string;
+  accessLabel: string;
+}) {
   const [accessOpen, setAccessOpen] = useState(false);
   const [excerptOpen, setExcerptOpen] = useState(false);
 
@@ -18,7 +26,7 @@ export function BookActions({ book }: { book: Book }) {
           onClick={() => setAccessOpen(true)}
           className="group inline-flex items-center gap-3 bg-ink px-6 py-3.5 font-label text-label font-semibold uppercase text-paper transition-colors duration-150 ease-state hover:bg-vermilion-deep"
         >
-          {book.status === 'en-cours' ? 'Écouter le chapitre I' : 'Accéder au livre'}
+          {accessLabel}
           <ArrowRight
             aria-hidden
             className="size-4 transition-transform duration-300 ease-out-expo group-hover:translate-x-1"
@@ -34,7 +42,7 @@ export function BookActions({ book }: { book: Book }) {
         </button>
       </div>
 
-      <AccessDialog book={book} open={accessOpen} onClose={() => setAccessOpen(false)} />
+      <AccessDialog book={book} formats={formats} open={accessOpen} onClose={() => setAccessOpen(false)} />
 
       <Dialog open={excerptOpen} onClose={() => setExcerptOpen(false)} labelledBy={`extrait-${book.slug}`}>
         <div className="flex flex-col gap-1 border-b border-rule pr-10 pb-5">

@@ -24,6 +24,15 @@ export const metadata: Metadata = {
   title: "Nkili Jović — Romancier",
   description:
     "Nkili Jović, romancier. Auteur de « Désolé… ou presque » et de « Derrière le mur ». Lisez et écoutez ses ouvrages.",
+  // Le « ć » de Jović, accent vermillon. Le SVG s'adapte aux onglets clairs et
+  // sombres ; le .ico sert de repli aux navigateurs qui ne lisent pas le SVG.
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: '48x48' },
+      { url: '/icon.svg', type: 'image/svg+xml' },
+    ],
+    apple: '/apple-icon.png',
+  },
 };
 
 export default function RootLayout({
