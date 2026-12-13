@@ -1,0 +1,6 @@
+# Autorisé à exécuter son script d'installation (binaire natif de sharp).
+# Deux clés pour couvrir pnpm 10 (onlyBuiltDependencies) et pnpm 11/12 (allowBuilds).
+onlyBuiltDependencies:
+  - sharp
+allowBuilds:
+  sharp: true

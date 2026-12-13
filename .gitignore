@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+.opencode
+
+# gestionnaire de paquets : pnpm uniquement (voir package.json)
+package-lock.json
+yarn.lock
+bun.lockb
