@@ -1,6 +1,8 @@
 'use server'
 
-import { appendUserToSheet } from '@/lib/googleSheets';
+import { appendUserToSheet, describeSheetsError } from '@/lib/googleSheets';
+import { VISITOR_MESSAGES } from '@/lib/messages';
+import { findGrantFor } from '@/lib/accessSheet';
 import { getBook } from '@/lib/books';
 import { getDownloadSecret } from '@/lib/downloadSecret';
 import { DOWNLOADS_OPEN } from '@/lib/access';
@@ -10,39 +12,67 @@ export type DownloadRequestResult =
   | { success: true; token: string }
   | { success: false; error: string };
 
+const MAX_IDENTIFIER_LENGTH = 160;
+
 export async function handleDownloadRequest(formData: FormData): Promise<DownloadRequestResult> {
-  const pseudo = (formData.get('pseudo') as string | null)?.trim() ?? '';
-  const email = (formData.get('email') as string | null)?.trim() ?? '';
+  const pseudo = String(formData.get('pseudo') ?? '').trim().slice(0, MAX_IDENTIFIER_LENGTH);
+  const email = String(formData.get('email') ?? '').trim().slice(0, MAX_IDENTIFIER_LENGTH);
   const book = getBook(formData.get('book') as string | null);
 
   if (!DOWNLOADS_OPEN) {
-    return { success: false, error: 'Les téléchargements ne sont pas ouverts pour le moment.' };
+    return { success: false, error: VISITOR_MESSAGES.downloadsClosed };
   }
 
   if (!book) {
-    return { success: false, error: 'Ouvrage inconnu.' };
+    return { success: false, error: VISITOR_MESSAGES.unknownBook };
+  }
+
+  if (!pseudo && !email) {
+    return { success: false, error: VISITOR_MESSAGES.identifiersRequired };
   }
 
   const secret = getDownloadSecret();
   if (!secret) {
     console.error('DOWNLOAD_SECRET manquant : ajoutez-le dans .env.local ou sur Vercel.');
-    return { success: false, error: 'Service indisponible pour le moment.' };
+    return { success: false, error: VISITOR_MESSAGES.unavailable };
   }
 
-  // Les infos sont facultatives : on les enregistre seulement si elles sont fournies,
-  // et un échec d'enregistrement ne bloque pas l'accès au livre.
+  // L'accès dépend entièrement de la liste blanche : en cas d'erreur Google Sheets,
+  // on refuse (échec fermé) au lieu d'accorder un accès par défaut.
+  let lookup;
+  try {
+    lookup = await findGrantFor({ pseudo, email });
+  } catch (error) {
+    console.error('Recherche d’autorisation impossible :', describeSheetsError(error), error);
+    return { success: false, error: VISITOR_MESSAGES.unavailable };
+  }
+
+  if (!lookup.found) {
+    return { success: false, error: VISITOR_MESSAGES.unknownAccess };
+  }
+
+  if (lookup.status === 'revoked') {
+    return { success: false, error: VISITOR_MESSAGES.revoked };
+  }
+
+  if (lookup.status === 'expired') {
+    return { success: false, error: VISITOR_MESSAGES.expired };
+  }
+
+  // Les coordonnées complètes restent facultatives : on ne les enregistre que
+  // si les deux champs sont fournis, et un échec n'empêche pas le téléchargement.
   if (pseudo && email) {
     await appendUserToSheet(pseudo, email);
   }
 
-  // Le token donne accès aux fichiers d'un seul ouvrage.
+  // Le jeton identifie l'autorisation : l'API revérifie ensuite son état à chaque
+  // requête, ce qui rend une révocation ou une expiration immédiatement effective.
   const token = await new SignJWT({
-    email: email || 'anonyme',
-    pseudo: pseudo || 'anonyme',
+    grantId: lookup.grant.id,
     book: book.slug,
   })
     .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('1m')
+    .setExpirationTime('15m')
     .setIssuedAt()
     .sign(secret);
 

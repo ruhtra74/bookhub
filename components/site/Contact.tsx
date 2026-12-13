@@ -1,8 +1,9 @@
 import { ArrowUpRight } from 'lucide-react';
+import { AUTHOR_CONTACT_EMAIL } from '@/lib/messages';
 import { CornerMark } from './CornerMark';
 
 const CHANNELS = [
-  { label: 'Email', value: 'jovicnkili@gmail.com', href: 'mailto:jovicnkili@gmail.com', external: false },
+  { label: 'Email', value: AUTHOR_CONTACT_EMAIL, href: `mailto:${AUTHOR_CONTACT_EMAIL}`, external: false },
   { label: 'WhatsApp', value: '+237 691 52 33 89', href: 'https://wa.me/237691523389', external: true },
   { label: 'Téléphone', value: 'Appeler', href: 'tel:+237691523389', external: false },
 ];

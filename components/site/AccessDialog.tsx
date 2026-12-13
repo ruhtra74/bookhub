@@ -5,9 +5,10 @@ import Image from 'next/image';
 import { ArrowRight, Check, Download, FileText, Headphones, Loader2 } from 'lucide-react';
 import { handleDownloadRequest } from '@/app/actions';
 import type { Book } from '@/lib/books';
+import { VISITOR_MESSAGES } from '@/lib/messages';
 import { Dialog } from './Dialog';
 
-type Step = 'form' | 'selecting';
+type Step = 'form' | 'loading' | 'selecting';
 
 interface AvailableFiles {
   pdf: string | null;
@@ -42,22 +43,42 @@ export function AccessDialog({
   const [files, setFiles] = useState<AvailableFiles | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [downloaded, setDownloaded] = useState<Set<string>>(new Set());
+  // Vrai quand le serveur refuse un fichier parce que l'autorisation est close.
+  const [expired, setExpired] = useState(false);
 
   const titleId = `acces-${book.slug}`;
+
+  function reset() {
+    setStep('form');
+    setPending(false);
+    setError(null);
+    setFiles(null);
+    setDownloading(null);
+    setDownloaded(new Set());
+    setExpired(false);
+  }
 
   function close() {
     onClose();
     // On remet la fenêtre à zéro une fois fermée
-    setTimeout(() => {
-      setStep('form');
-      setPending(false);
-      setError(null);
-      setFiles(null);
-      setDownloaded(new Set());
-    }, 200);
+    setTimeout(reset, 200);
   }
 
-  async function submit(formData: FormData) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+
+    const formData = new FormData(event.currentTarget);
+    const pseudo = String(formData.get('pseudo') ?? '').trim();
+    const email = String(formData.get('email') ?? '').trim();
+
+    if (!pseudo && !email) {
+      setError(VISITOR_MESSAGES.identifiersRequired);
+      return;
+    }
+
+    // Mise à jour urgente : le navigateur peint l'état de chargement avant
+    // que la requête ne parte vers le serveur.
     setPending(true);
     setError(null);
     formData.set('book', book.slug);
@@ -69,25 +90,64 @@ export function AccessDialog({
         return;
       }
 
+      // L'autorisation est validée : on quitte le formulaire pendant que la
+      // liste des fichiers se charge.
+      setStep('loading');
+
       const res = await fetch(`/api/download?token=${encodeURIComponent(result.token)}&list=true`);
-      if (!res.ok) throw new Error('liste');
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setStep('form');
+        setError(data?.error ?? VISITOR_MESSAGES.unavailable);
+        return;
+      }
+
       const data = await res.json();
       setFiles({ pdf: data.pdf, audioFiles: data.audioFiles, token: result.token });
       setStep('selecting');
     } catch {
-      setError('Les fichiers n’ont pas pu être préparés. Vérifiez votre connexion et réessayez.');
+      setStep('form');
+      setError(VISITOR_MESSAGES.network);
     } finally {
       setPending(false);
     }
   }
 
   async function download(fileName: string) {
-    if (!files || downloading) return;
+    if (!files || downloading || expired) return;
+
     setDownloading(fileName);
-    window.location.href = `/api/download?token=${encodeURIComponent(files.token)}&file=${encodeURIComponent(fileName)}`;
-    await new Promise(r => setTimeout(r, 1400));
-    setDownloading(null);
-    setDownloaded(prev => new Set(prev).add(fileName));
+    setError(null);
+
+    try {
+      const res = await fetch(
+        `/api/download?token=${encodeURIComponent(files.token)}&file=${encodeURIComponent(fileName)}`,
+      );
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setError(data?.error ?? VISITOR_MESSAGES.downloadFailed);
+        // Accès clos côté serveur : on verrouille la liste immédiatement.
+        if (res.status === 403) setExpired(true);
+        return;
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${book.slug}-${fileName}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+
+      setDownloaded(prev => new Set(prev).add(fileName));
+    } catch {
+      setError(VISITOR_MESSAGES.network);
+    } finally {
+      setDownloading(null);
+    }
   }
 
   return (
@@ -109,19 +169,38 @@ export function AccessDialog({
         </div>
       </div>
 
+      {/* Barre indéterminée : requête en cours, sans progression chiffrée */}
+      {(pending || downloading !== null) && (
+        <div
+          role="progressbar"
+          aria-label={downloading ? 'Téléchargement en cours' : 'Vérification en cours'}
+          aria-valuetext={downloading ? 'Téléchargement en cours' : 'Vérification en cours'}
+          className="mt-5 h-0.5 w-full overflow-hidden bg-rule"
+        >
+          <span className="loading-sweep block h-full w-1/3 bg-vermilion-deep" />
+        </div>
+      )}
+
       {step === 'form' && (
         <div className="pt-7">
           <h2 id={titleId} className="font-display text-headline font-semibold text-ink">
-            Obtenez votre accès
+            Accès réservé
           </h2>
           <p className="mt-2 text-body text-pretty text-ink-soft">
-            Laissez votre pseudo et votre email pour rester en contact avec l’auteur. C’est
-            facultatif : vous pouvez aussi accéder directement aux fichiers.
+            Indiquez le pseudo ou l’email autorisé par l’auteur. Un seul des deux suffit.
+            L’accès ouvre ensuite 5 minutes de téléchargement.
           </p>
 
-          <form action={submit} className="mt-7 flex flex-col gap-6">
-            <Field label="Pseudo" name="pseudo" type="text" placeholder="Ex. : Lyla" autoComplete="nickname" />
-            <Field label="Email" name="email" type="email" placeholder="vous@exemple.com" autoComplete="email" />
+          <form onSubmit={handleSubmit} className="mt-7 flex flex-col gap-6" aria-busy={pending}>
+            <fieldset
+              disabled={pending}
+              className={`flex min-w-0 flex-col gap-6 border-0 p-0 transition-opacity duration-150 ${
+                pending ? 'opacity-60' : 'opacity-100'
+              }`}
+            >
+              <Field label="Pseudo" name="pseudo" type="text" placeholder="Ex. : Lyla" autoComplete="nickname" />
+              <Field label="Email" name="email" type="email" placeholder="vous@exemple.com" autoComplete="email" />
+            </fieldset>
 
             <button
               type="submit"
@@ -131,7 +210,7 @@ export function AccessDialog({
               {pending ? (
                 <>
                   <Loader2 aria-hidden className="size-4 animate-spin" />
-                  Préparation des fichiers…
+                  Vérification…
                 </>
               ) : (
                 <>
@@ -146,7 +225,47 @@ export function AccessDialog({
                 {error}
               </p>
             )}
+
+            <p role="status" aria-live="polite" className="sr-only">
+              {pending ? 'Vérification de l’accès en cours.' : ''}
+            </p>
           </form>
+        </div>
+      )}
+
+      {step === 'loading' && (
+        <div className="pt-7">
+          <h2 id={titleId} className="font-display text-headline font-semibold text-ink">
+            Vérification de l’accès
+          </h2>
+          <p className="mt-2 text-body text-pretty text-ink-soft">
+            Nous vérifions votre autorisation et préparons les fichiers.
+          </p>
+
+          <ul aria-hidden className="mt-7 flex flex-col divide-y divide-rule">
+            {[0, 1, 2].map(index => (
+              <li key={index} className="flex items-center gap-4 py-4">
+                <span
+                  className="skeleton-pulse h-6 w-8 shrink-0 bg-rule"
+                  style={{ animationDelay: `${index * 140}ms` }}
+                />
+                <span className="flex min-w-0 flex-1 flex-col gap-2">
+                  <span
+                    className="skeleton-pulse h-4 w-2/3 bg-rule"
+                    style={{ animationDelay: `${index * 140 + 70}ms` }}
+                  />
+                  <span
+                    className="skeleton-pulse h-3 w-1/4 bg-rule"
+                    style={{ animationDelay: `${index * 140 + 140}ms` }}
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <p role="status" aria-live="polite" className="sr-only">
+            Préparation de la liste des fichiers…
+          </p>
         </div>
       )}
 
@@ -155,7 +274,36 @@ export function AccessDialog({
           <h2 id={titleId} className="font-display text-headline font-semibold text-ink">
             {files.pdf || files.audioFiles.length > 0 ? 'Choisissez votre format' : 'Bientôt en ligne'}
           </h2>
-          <FileSelector files={files} inProgress={book.status === 'en-cours'} downloading={downloading} downloaded={downloaded} onDownload={download} />
+
+          {expired ? (
+            <p
+              role="status"
+              className="mt-4 inline-flex items-center gap-2 border border-vermilion-deep px-3 py-2 font-label text-label font-semibold uppercase text-vermilion-deep"
+            >
+              Accès terminé
+            </p>
+          ) : null}
+
+          <p className="mt-2 text-body text-ink-soft">
+            {expired
+              ? VISITOR_MESSAGES.expired
+              : 'Téléchargez vos fichiers dans les 5 minutes qui suivent le premier téléchargement.'}
+          </p>
+
+          <FileSelector
+            files={files}
+            inProgress={book.status === 'en-cours'}
+            downloading={downloading}
+            downloaded={downloaded}
+            expired={expired}
+            onDownload={download}
+          />
+
+          {error && (
+            <p role="alert" className="mt-4 border-t border-vermilion-deep pt-3 text-body text-vermilion-deep">
+              {error}
+            </p>
+          )}
         </div>
       )}
     </Dialog>
@@ -168,9 +316,7 @@ function Field({
 }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="flex flex-col gap-2">
-      <span className="font-label text-label font-semibold uppercase text-ink">
-        {label} <span className="font-medium text-ink-soft normal-case tracking-normal">(facultatif)</span>
-      </span>
+      <span className="font-label text-label font-semibold uppercase text-ink">{label}</span>
       <input
         {...input}
         className="border-0 border-b border-ink bg-transparent px-0 py-2 text-lead text-ink placeholder:text-ink-soft/60 focus:border-vermilion focus:outline-none"
@@ -184,12 +330,14 @@ function FileSelector({
   inProgress,
   downloading,
   downloaded,
+  expired,
   onDownload,
 }: {
   files: AvailableFiles;
   inProgress: boolean;
   downloading: string | null;
   downloaded: Set<string>;
+  expired: boolean;
   onDownload: (file: string) => void;
 }) {
   const hasPdf = !!files.pdf;
@@ -211,10 +359,6 @@ function FileSelector({
 
   return (
     <>
-      <p className="mt-2 text-body text-ink-soft">
-        Le lien est valable une minute : lancez vos téléchargements maintenant.
-      </p>
-
       {hasPdf && hasAudio && (
         <div role="tablist" aria-label="Format" className="mt-6 flex gap-6 border-b border-rule">
           {([
@@ -226,8 +370,9 @@ function FileSelector({
               role="tab"
               type="button"
               aria-selected={tab === value}
+              disabled={expired}
               onClick={() => setTab(value)}
-              className={`-mb-px border-b-2 pb-2.5 font-label text-label font-semibold uppercase transition-colors duration-150 ${
+              className={`-mb-px border-b-2 pb-2.5 font-label text-label font-semibold uppercase transition-colors duration-150 disabled:cursor-not-allowed ${
                 tab === value ? 'border-vermilion text-ink' : 'border-transparent text-ink-soft hover:text-ink'
               }`}
             >
@@ -237,7 +382,7 @@ function FileSelector({
         </div>
       )}
 
-      <ul className="mt-2 flex flex-col divide-y divide-rule">
+      <ul className="mt-2 flex flex-col divide-y divide-rule" aria-busy={downloading !== null}>
         {rows.map(({ file, label, detail, icon: Icon }, i) => {
           const isLoading = downloading === file;
           const isDone = downloaded.has(file);
@@ -246,9 +391,9 @@ function FileSelector({
             <li key={file}>
               <button
                 type="button"
-                disabled={isBusy}
+                disabled={isBusy || expired}
                 onClick={() => onDownload(file)}
-                className="group flex w-full items-center gap-4 py-4 text-left transition-colors duration-150 disabled:opacity-50"
+                className="group flex w-full items-center gap-4 py-4 text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span className="w-8 shrink-0 font-display text-title font-semibold text-vermilion-deep tabular-nums">
                   {String(i + 1).padStart(2, '0')}
@@ -259,7 +404,7 @@ function FileSelector({
                   </span>
                   <span className="flex items-center gap-1.5 font-label text-label font-medium uppercase text-ink-soft">
                     <Icon aria-hidden className="size-3.5" />
-                    {isDone ? 'Téléchargé' : detail}
+                    {isLoading ? 'Téléchargement…' : isDone ? 'Téléchargé' : detail}
                   </span>
                 </span>
                 <span aria-hidden className="shrink-0 text-ink group-hover:text-vermilion-deep">
@@ -276,6 +421,10 @@ function FileSelector({
           );
         })}
       </ul>
+
+      <p role="status" aria-live="polite" className="sr-only">
+        {downloading ? 'Téléchargement en cours.' : ''}
+      </p>
 
       {inProgress && !hasPdf && (
         <p className="mt-2 border-t border-rule pt-4 text-body text-pretty text-ink-soft">

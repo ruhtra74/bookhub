@@ -5,19 +5,41 @@ import path from 'path';
 import { getBook } from '@/lib/books';
 import { getDownloadSecret } from '@/lib/downloadSecret';
 import { DOWNLOADS_OPEN } from '@/lib/access';
+import { authorizeGrant, type Authorization } from '@/lib/accessSheet';
+import { describeSheetsError } from '@/lib/googleSheets';
+import { VISITOR_MESSAGES } from '@/lib/messages';
 
 const PRIVATE_DIR = path.join(process.cwd(), 'private');
 
-/** Renvoie le slug de l'ouvrage autorisé par le token, ou null. */
-async function verifyToken(token: string | null): Promise<string | null> {
+interface TokenAccess {
+  grantId: string;
+  bookSlug: string;
+}
+
+/** Renvoie l'autorisation et l'ouvrage autorisés par le token, ou null. */
+async function verifyToken(token: string | null): Promise<TokenAccess | null> {
   const secret = getDownloadSecret();
   if (!token || !secret) return null;
+
   try {
     const { payload } = await jwtVerify(token, secret);
+    const grantId = typeof payload.grantId === 'string' ? payload.grantId : null;
     const book = getBook(typeof payload.book === 'string' ? payload.book : null);
-    return book ? book.slug : null;
+    if (!grantId || !book) return null;
+    return { grantId, bookSlug: book.slug };
   } catch {
     return null;
+  }
+}
+
+function refusal(authorization: Extract<Authorization, { ok: false }>): NextResponse {
+  switch (authorization.reason) {
+    case 'revoked':
+      return NextResponse.json({ error: VISITOR_MESSAGES.revoked }, { status: 403 });
+    case 'expired':
+      return NextResponse.json({ error: VISITOR_MESSAGES.expired }, { status: 403 });
+    default:
+      return NextResponse.json({ error: VISITOR_MESSAGES.accessMissing }, { status: 403 });
   }
 }
 
@@ -25,19 +47,31 @@ async function verifyToken(token: string | null): Promise<string | null> {
 // GET /api/download?token=xxx&file=chapitre-1.mp3 → téléchargement d'un fichier de cet ouvrage
 export async function GET(req: NextRequest) {
   if (!DOWNLOADS_OPEN) {
-    return NextResponse.json({ error: 'Les téléchargements ne sont pas ouverts pour le moment.' }, { status: 403 });
+    return NextResponse.json({ error: VISITOR_MESSAGES.downloadsClosed }, { status: 403 });
   }
 
   const token = req.nextUrl.searchParams.get('token');
   const isList = req.nextUrl.searchParams.get('list') === 'true';
   const fileName = req.nextUrl.searchParams.get('file');
 
-  const bookSlug = await verifyToken(token);
-  if (!bookSlug) {
-    return NextResponse.json({ error: 'Token invalide ou expiré.' }, { status: 403 });
+  const access = await verifyToken(token);
+  if (!access) {
+    return NextResponse.json({ error: VISITOR_MESSAGES.sessionExpired }, { status: 403 });
   }
 
-  const bookDir = path.join(PRIVATE_DIR, bookSlug);
+  // L'autorisation est revérifiée côté serveur : une révocation ou une expiration
+  // prend effet immédiatement, même si le token est encore valide.
+  let authorization: Authorization;
+  try {
+    authorization = await authorizeGrant(access.grantId, { startTimer: !isList });
+  } catch (error) {
+    console.error('Vérification d’autorisation impossible :', describeSheetsError(error), error);
+    return NextResponse.json({ error: VISITOR_MESSAGES.unavailable }, { status: 503 });
+  }
+
+  if (!authorization.ok) return refusal(authorization);
+
+  const bookDir = path.join(PRIVATE_DIR, access.bookSlug);
 
   // ── Mode liste ─────────────────────────────────────────────────────────────
   if (isList) {
@@ -58,13 +92,13 @@ export async function GET(req: NextRequest) {
 
   // ── Mode téléchargement ────────────────────────────────────────────────────
   if (!fileName) {
-    return NextResponse.json({ error: 'Paramètre "file" manquant.' }, { status: 400 });
+    return NextResponse.json({ error: VISITOR_MESSAGES.downloadFailed }, { status: 400 });
   }
 
   // Sécurité : empêche la traversée de répertoire
   const safeName = path.basename(fileName);
   if (!/\.(pdf|mp3|m4a|ogg|wav)$/i.test(safeName)) {
-    return NextResponse.json({ error: 'Type de fichier non autorisé.' }, { status: 400 });
+    return NextResponse.json({ error: VISITOR_MESSAGES.downloadFailed }, { status: 400 });
   }
 
   try {
@@ -78,16 +112,15 @@ export async function GET(req: NextRequest) {
       ext === 'wav' ? 'audio/wav' :
       'audio/mpeg';
 
-    return new NextResponse(fileBuffer, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        // Préfixé par l'ouvrage : « chapitre-1.mp3 » existe pour chaque livre
-        'Content-Disposition': `attachment; filename="${bookSlug}-${safeName}"`,
-        'Cache-Control': 'no-store',
-      },
-    });
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      // Préfixé par l'ouvrage : « chapitre-1.mp3 » existe pour chaque livre
+      'Content-Disposition': `attachment; filename="${access.bookSlug}-${safeName}"`,
+      'Cache-Control': 'no-store',
+    };
+
+    return new NextResponse(fileBuffer, { status: 200, headers });
   } catch {
-    return NextResponse.json({ error: 'Fichier introuvable.' }, { status: 404 });
+    return NextResponse.json({ error: VISITOR_MESSAGES.fileUnavailable }, { status: 404 });
   }
 }

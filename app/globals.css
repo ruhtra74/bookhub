@@ -287,3 +287,47 @@ html:has(dialog[open]) .back-to-top {
   opacity: 0;
   pointer-events: none;
 }
+
+/* ─── Chargement ────────────────────────────────────────────────────────────
+   Barre indéterminée et squelettes : disent qu'une requête est en cours sans
+   inventer de progression chiffrée. */
+
+@keyframes loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.loading-sweep {
+  animation: loading-sweep 1200ms var(--ease-state) infinite;
+}
+
+.skeleton-pulse {
+  animation: skeleton-pulse 1500ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-sweep {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+  .skeleton-pulse {
+    animation: none;
+    opacity: 0.5;
+  }
+}
